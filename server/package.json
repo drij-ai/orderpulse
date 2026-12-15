@@ -1,0 +1,15 @@
+{
+  "name": "orderpulse-server",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch index.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
+    "express": "^4.21.2",
+    "nodemailer": "^10.6.6",
+    "pg": "^8.23.1"
+  }
+}

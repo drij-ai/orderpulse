@@ -1,0 +1,105 @@
+const API_BASE =
+  (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_URL) ||
+  "http://localhost:5000/api";
+
+async function requestJson(path, options = {}) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    },
+    ...options
+  });
+
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const errData = await res.json();
+      if (errData?.message) message = errData.message;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(message);
+  }
+
+  return res.json();
+}
+
+export function fetchMarketOverview(userEmail = "guest") {
+  const params = new URLSearchParams({ userEmail });
+  return requestJson(`/market/overview?${params.toString()}`);
+}
+
+export function fetchLiveTick() {
+  return requestJson("/market/live-tick");
+}
+
+export function fetchOrderBlockScanner({ side = "all", search = "" } = {}) {
+  const params = new URLSearchParams({ side, search });
+  return requestJson(`/scanner/order-blocks?${params.toString()}`);
+}
+
+export function fetchJournalTrades({
+  side = "All",
+  setup = "All",
+  symbol = "",
+  userEmail = "guest"
+} = {}) {
+  const params = new URLSearchParams({ side, setup, symbol, userEmail });
+  return requestJson(`/trades?${params.toString()}`);
+}
+
+export function fetchJournalAnalytics(userEmail = "guest") {
+  const params = new URLSearchParams({ userEmail });
+  return requestJson(`/journal/analytics?${params.toString()}`);
+}
+
+export function createTradeEntry(payload) {
+  return requestJson("/trades", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function deleteTradeEntry(tradeId, userEmail = "guest") {
+  const params = new URLSearchParams({ userEmail });
+  return requestJson(`/trades/${encodeURIComponent(tradeId)}?${params.toString()}`, {
+    method: "DELETE"
+  });
+}
+
+export function fetchCommunityPosts({ side = "all", search = "" } = {}) {
+  const params = new URLSearchParams({ side, search });
+  return requestJson(`/community/posts?${params.toString()}`);
+}
+
+export function createCommunityPost(payload) {
+  return requestJson("/community/posts", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function toggleCommunityPostLike(postId) {
+  return requestJson(`/community/posts/${encodeURIComponent(postId)}/like`, {
+    method: "POST"
+  });
+}
+
+export function addCommunityPostComment(postId, payload) {
+  return requestJson(`/community/posts/${encodeURIComponent(postId)}/comments`, {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function fetchFeedbackList() {
+  return requestJson("/feedback");
+}
+
+export function createFeedbackItem(payload) {
+  return requestJson("/feedback", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
