@@ -13,8 +13,7 @@ import {
   Moon
 } from "lucide-react";
 import { OrderBlockLogo } from "./Navbar";
-
-const API_BASE = "http://localhost:5000/api";
+import { API_BASE } from "../services/api";
 
 export default function AuthGateView({
   isOpen,
@@ -72,7 +71,7 @@ export default function AuthGateView({
       setStatusMsg(data?.message || `6-digit OTP sent to ${trimmed}`);
       setResendCooldown(30);
     } catch {
-      setErrorMsg("Backend server unreachable on port 5000. Run `npm run dev` in /server.");
+      setErrorMsg("Unable to reach the OrderPulse API server. Please wait a few seconds and retry.");
     } finally {
       setLoading(false);
     }

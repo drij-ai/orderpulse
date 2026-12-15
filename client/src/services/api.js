@@ -1,6 +1,11 @@
-const API_BASE =
+const rawApiUrl =
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_URL) ||
   "http://localhost:5000/api";
+
+const normalizedRoot = rawApiUrl.replace(/\/+$/, "");
+export const API_BASE = normalizedRoot.endsWith("/api")
+  ? normalizedRoot
+  : `${normalizedRoot}/api`;
 
 async function requestJson(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -23,6 +28,20 @@ async function requestJson(path, options = {}) {
   }
 
   return res.json();
+}
+
+export function sendOtpCode(email) {
+  return requestJson("/auth/send-otp", {
+    method: "POST",
+    body: JSON.stringify({ email })
+  });
+}
+
+export function verifyOtpCode(email, otp) {
+  return requestJson("/auth/verify-otp", {
+    method: "POST",
+    body: JSON.stringify({ email, otp })
+  });
 }
 
 export function fetchMarketOverview(userEmail = "guest") {
