@@ -3,7 +3,6 @@ import path from "path";
 import { fileURLToPath } from "url";
 import express from "express";
 import cors from "cors";
-import nodemailer from "nodemailer";
 import crypto from "crypto";
 import { getLiveMarketUniverse } from "./services/liveMarketService.js";
 import {
@@ -90,37 +89,58 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// 1B. Email OTP Authentication
+// 1B. Email OTP Authentication (via Resend HTTPS API)
 const otpStore = new Map();
 
-const PLACEHOLDER_SMTP_USERS = new Set(["your_gmail@gmail.com", "example@gmail.com"]);
-const PLACEHOLDER_SMTP_PASSES = new Set(["your_16_char_gmail_app_password"]);
-
-function getSmtpConfig() {
-  const user = (process.env.SMTP_USER || "").trim();
-  const pass = (process.env.SMTP_PASS || "").replace(/\s+/g, "").trim();
-  if (!user || !pass || PLACEHOLDER_SMTP_USERS.has(user) || PLACEHOLDER_SMTP_PASSES.has(pass)) {
+function getMailApiConfig() {
+  const apiKey = (process.env.RESEND_API_KEY || "").trim();
+  if (!apiKey || apiKey === "your_resend_api_key") {
     return null;
   }
 
-  const host = (process.env.SMTP_HOST || "smtp.gmail.com").trim();
-  const port = Number(process.env.SMTP_PORT || 587);
   const rawFrom = (process.env.MAIL_FROM || "").trim();
   const from =
     rawFrom && !rawFrom.includes("your_gmail@gmail.com")
       ? rawFrom
-      : `"OrderPulse Terminal" <${user}>`;
+      : "OrderPulse Terminal <onboarding@resend.dev>";
 
-  return { user, pass, host, port, from };
+  return { apiKey, from };
 }
 
-function createMailTransport(config) {
-  return nodemailer.createTransport({
-    host: config.host,
-    port: config.port,
-    secure: config.port === 465,
-    auth: { user: config.user, pass: config.pass }
-  });
+async function deliverOtpEmail({ apiKey, from }, toEmail, otp) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        from,
+        to: [toEmail],
+        subject: `${otp} is your OrderPulse sign-in verification code`,
+        text: `Your 6-digit OrderPulse login OTP is ${otp}. Valid for 5 minutes.`,
+        html: `<div style="font-family:Inter,Arial,sans-serif;max-width:460px;margin:auto;padding:24px;background:#090b10;color:#f3f4f6;border-radius:12px;border:1px solid #1e2433;">
+          <div style="font-size:11px;font-weight:700;color:#7c69ef;letter-spacing:1.2px;text-transform:uppercase;">OrderPulse Terminal</div>
+          <h2 style="margin:8px 0 10px;font-size:20px;">Verify your sign-in</h2>
+          <p style="margin:0 0 16px;color:#9ca3af;font-size:14px;">Enter this 6-digit code to access your F&amp;O Liquidity &amp; Order Block desk:</p>
+          <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#ffffff;background:#131722;padding:14px 18px;border-radius:10px;text-align:center;">${otp}</div>
+          <p style="margin:16px 0 0;font-size:12px;color:#6b7280;">Valid for 5 minutes. Never share this code with anyone.</p>
+        </div>`
+      })
+    });
+
+    if (!response.ok) {
+      const details = await response.text();
+      throw new Error(`Resend API error (${response.status}): ${details}`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 app.post("/api/auth/send-otp", async (req, res) => {
@@ -146,32 +166,19 @@ app.post("/api/auth/send-otp", async (req, res) => {
       });
     }
 
-    const smtpConfig = getSmtpConfig();
-    if (!smtpConfig) {
+    const mailConfig = getMailApiConfig();
+    if (!mailConfig) {
       return res.status(503).json({
         error:
-          "Email OTP service not configured. Set SMTP_USER and SMTP_PASS in server/.env, then restart the server."
+          "Email OTP service not configured. Set RESEND_API_KEY in Render/server .env, then restart the server."
       });
     }
 
-    const transporter = createMailTransport(smtpConfig);
     const otp = String(crypto.randomInt(100000, 1000000));
     const expiresAt = Date.now() + 5 * 60 * 1000;
     otpStore.set(rawEmail, { otp, expiresAt, attempts: 0 });
 
-    await transporter.sendMail({
-      from: smtpConfig.from,
-      to: rawEmail,
-      subject: `${otp} is your OrderPulse sign-in verification code`,
-      text: `Your 6-digit OrderPulse login OTP is ${otp}. Valid for 5 minutes.`,
-      html: `<div style="font-family:Inter,Arial,sans-serif;max-width:460px;margin:auto;padding:24px;background:#090b10;color:#f3f4f6;border-radius:12px;border:1px solid #1e2433;">
-        <div style="font-size:11px;font-weight:700;color:#7c69ef;letter-spacing:1.2px;text-transform:uppercase;">OrderPulse Terminal</div>
-        <h2 style="margin:8px 0 10px;font-size:20px;">Verify your sign-in</h2>
-        <p style="margin:0 0 16px;color:#9ca3af;font-size:14px;">Enter this 6-digit code to access your F&amp;O Liquidity &amp; Order Block desk:</p>
-        <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#ffffff;background:#131722;padding:14px 18px;border-radius:10px;text-align:center;">${otp}</div>
-        <p style="margin:16px 0 0;font-size:12px;color:#6b7280;">Valid for 5 minutes. Never share this code with anyone.</p>
-      </div>`
-    });
+    await deliverOtpEmail(mailConfig, rawEmail, otp);
 
     return res.json({
       ok: true,
@@ -180,13 +187,9 @@ app.post("/api/auth/send-otp", async (req, res) => {
   } catch (err) {
     otpStore.delete(rawEmail);
     console.error("Send OTP error:", err);
-    if (err?.code === "EAUTH" || err?.responseCode === 535) {
-      return res.status(500).json({
-        error:
-          "Gmail SMTP login rejected. Verify SMTP_USER and use a 16-character Gmail App Password for SMTP_PASS in server/.env."
-      });
-    }
-    return res.status(500).json({ error: "Failed to deliver OTP email. Verify SMTP settings." });
+    return res.status(500).json({
+      error: "Failed to deliver OTP email. Verify RESEND_API_KEY and MAIL_FROM settings."
+    });
   }
 });
 
