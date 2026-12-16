@@ -1,20 +1,22 @@
+import { fetchNormalizedAngelQuotes } from "./angelOneService.js";
+
 const NSE_FNO_SYMBOLS = [
-  { symbol: "SBIN", yahoo: "SBIN.NS", sector: "PSU Bank", lotSize: 750, fallbackPrice: 842.35 },
-  { symbol: "AXISBANK", yahoo: "AXISBANK.NS", sector: "Private Bank", lotSize: 625, fallbackPrice: 1168.4 },
-  { symbol: "TITAN", yahoo: "TITAN.NS", sector: "Consumer", lotSize: 175, fallbackPrice: 3412.8 },
-  { symbol: "RELIANCE", yahoo: "RELIANCE.NS", sector: "Energy", lotSize: 250, fallbackPrice: 1294.5 },
-  { symbol: "ICICIBANK", yahoo: "ICICIBANK.NS", sector: "Private Bank", lotSize: 700, fallbackPrice: 1318.2 },
-  { symbol: "LT", yahoo: "LT.NS", sector: "Infra", lotSize: 150, fallbackPrice: 3645.0 },
-  { symbol: "BAJFINANCE", yahoo: "BAJFINANCE.NS", sector: "NBFC", lotSize: 125, fallbackPrice: 6890.5 },
-  { symbol: "SUNPHARMA", yahoo: "SUNPHARMA.NS", sector: "Pharma", lotSize: 350, fallbackPrice: 1812.6 },
-  { symbol: "INFY", yahoo: "INFY.NS", sector: "IT", lotSize: 400, fallbackPrice: 1604.2 },
-  { symbol: "TCS", yahoo: "TCS.NS", sector: "IT", lotSize: 175, fallbackPrice: 3918.0 },
-  { symbol: "HDFCBANK", yahoo: "HDFCBANK.NS", sector: "Private Bank", lotSize: 550, fallbackPrice: 1742.9 },
-  { symbol: "KOTAKBANK", yahoo: "KOTAKBANK.NS", sector: "Private Bank", lotSize: 400, fallbackPrice: 1785.4 },
-  { symbol: "MARUTI", yahoo: "MARUTI.NS", sector: "Auto", lotSize: 50, fallbackPrice: 11240.0 },
-  { symbol: "TATAMOTORS", yahoo: "TATAMOTORS.NS", sector: "Auto", lotSize: 550, fallbackPrice: 792.3 },
-  { symbol: "WIPRO", yahoo: "WIPRO.NS", sector: "IT", lotSize: 1500, fallbackPrice: 294.8 },
-  { symbol: "TECHM", yahoo: "TECHM.NS", sector: "IT", lotSize: 600, fallbackPrice: 1688.5 }
+  { symbol: "SBIN", yahoo: "SBIN.NS", angelToken: "3045", sector: "PSU Bank", lotSize: 750, fallbackPrice: 842.35 },
+  { symbol: "AXISBANK", yahoo: "AXISBANK.NS", angelToken: "5900", sector: "Private Bank", lotSize: 625, fallbackPrice: 1168.4 },
+  { symbol: "TITAN", yahoo: "TITAN.NS", angelToken: "3506", sector: "Consumer", lotSize: 175, fallbackPrice: 3412.8 },
+  { symbol: "RELIANCE", yahoo: "RELIANCE.NS", angelToken: "2885", sector: "Energy", lotSize: 250, fallbackPrice: 1294.5 },
+  { symbol: "ICICIBANK", yahoo: "ICICIBANK.NS", angelToken: "4963", sector: "Private Bank", lotSize: 700, fallbackPrice: 1318.2 },
+  { symbol: "LT", yahoo: "LT.NS", angelToken: "11483", sector: "Infra", lotSize: 150, fallbackPrice: 3645.0 },
+  { symbol: "BAJFINANCE", yahoo: "BAJFINANCE.NS", angelToken: "317", sector: "NBFC", lotSize: 125, fallbackPrice: 6890.5 },
+  { symbol: "SUNPHARMA", yahoo: "SUNPHARMA.NS", angelToken: "3351", sector: "Pharma", lotSize: 350, fallbackPrice: 1812.6 },
+  { symbol: "INFY", yahoo: "INFY.NS", angelToken: "1594", sector: "IT", lotSize: 400, fallbackPrice: 1604.2 },
+  { symbol: "TCS", yahoo: "TCS.NS", angelToken: "11536", sector: "IT", lotSize: 175, fallbackPrice: 3918.0 },
+  { symbol: "HDFCBANK", yahoo: "HDFCBANK.NS", angelToken: "1333", sector: "Private Bank", lotSize: 550, fallbackPrice: 1742.9 },
+  { symbol: "KOTAKBANK", yahoo: "KOTAKBANK.NS", angelToken: "1922", sector: "Private Bank", lotSize: 400, fallbackPrice: 1785.4 },
+  { symbol: "MARUTI", yahoo: "MARUTI.NS", angelToken: "10999", sector: "Auto", lotSize: 50, fallbackPrice: 11240.0 },
+  { symbol: "TATAMOTORS", yahoo: "TATAMOTORS.NS", angelToken: "3456", sector: "Auto", lotSize: 550, fallbackPrice: 792.3 },
+  { symbol: "WIPRO", yahoo: "WIPRO.NS", angelToken: "3787", sector: "IT", lotSize: 1500, fallbackPrice: 294.8 },
+  { symbol: "TECHM", yahoo: "TECHM.NS", angelToken: "13538", sector: "IT", lotSize: 600, fallbackPrice: 1688.5 }
 ];
 
 let cache = {
@@ -143,10 +145,10 @@ function buildFallbackCandles(basePrice, finalLtp, seedOffset = 0) {
 }
 
 function computeOrderBlockMetrics(stock) {
-  const { ltp, changePct, candles, dayHigh, dayLow } = stock;
+  const { ltp, changePct, candles, dayHigh, dayLow, realOiChangePct } = stock;
   const absMove = Math.abs(changePct);
 
-  // Classify choppy vs directional (just like order-block.com filtering choppy names)
+  // Classify choppy vs directional (filtering out low-momentum chop)
   const isChoppy = absMove < 0.35;
   const side = changePct >= 0 ? "bull" : "bear";
 
@@ -188,9 +190,11 @@ function computeOrderBlockMetrics(stock) {
       ? Number((obLow * 0.995).toFixed(2))
       : Number((obHigh * 1.005).toFixed(2));
 
-  const oiChangePct = Number(
-    ((side === "bull" ? 1 : -1) * (2.4 + absMove * 3.1)).toFixed(2)
-  );
+  const oiChangePct =
+    typeof realOiChangePct === "number" && Number.isFinite(realOiChangePct) && realOiChangePct !== 0
+      ? realOiChangePct
+      : Number(((side === "bull" ? 1 : -1) * (2.4 + absMove * 3.1)).toFixed(2));
+
   const strengthScore = isChoppy
     ? 0
     : Math.min(99, Math.round(52 + absMove * 14 + Math.min(18, Math.abs(oiChangePct))));
@@ -228,6 +232,43 @@ function computeOrderBlockMetrics(stock) {
   };
 }
 
+async function applyAngelOneLiveQuotes(rawList) {
+  try {
+    const symbols = rawList.map((s) => s.symbol);
+    const quoteMap = await fetchNormalizedAngelQuotes(symbols);
+    if (!quoteMap || quoteMap.size === 0) {
+      return { list: rawList, angelCount: 0 };
+    }
+
+    let angelCount = 0;
+    const merged = rawList.map((item) => {
+      const q = quoteMap.get(item.symbol);
+      if (!q) return item;
+
+      angelCount += 1;
+      const updatedLtp = q.ltp ?? item.ltp;
+      const updatedDayHigh = Math.max(item.dayHigh, updatedLtp, q.dayHigh ?? 0);
+      const updatedDayLow = Math.min(item.dayLow, updatedLtp, q.dayLow > 0 ? q.dayLow : item.dayLow);
+
+      return {
+        ...item,
+        ltp: updatedLtp,
+        changePct: typeof q.changePct === "number" ? q.changePct : item.changePct,
+        dayHigh: Number(updatedDayHigh.toFixed(2)),
+        dayLow: Number(updatedDayLow.toFixed(2)),
+        volume: q.volume ?? item.volume,
+        realOiChangePct: q.oiChangePct,
+        isLiveFeed: true
+      };
+    });
+
+    return { list: merged, angelCount };
+  } catch (err) {
+    console.warn("Angel One SmartAPI fallback triggered:", err?.message || err);
+    return { list: rawList, angelCount: 0 };
+  }
+}
+
 export async function getLiveMarketUniverse(forceRefresh = false) {
   const now = Date.now();
   if (!forceRefresh && cache.stocks && now - cache.fetchedAt < CACHE_TTL_MS) {
@@ -247,7 +288,7 @@ export async function getLiveMarketUniverse(forceRefresh = false) {
   const settled = await Promise.allSettled(NSE_FNO_SYMBOLS.map((item) => fetchYahooChart(item)));
   let liveSuccessCount = 0;
 
-  const rawList = settled.map((res, idx) => {
+  const baseList = settled.map((res, idx) => {
     const meta = NSE_FNO_SYMBOLS[idx];
     if (res.status === "fulfilled") {
       liveSuccessCount += 1;
@@ -255,7 +296,7 @@ export async function getLiveMarketUniverse(forceRefresh = false) {
     }
 
     // Fallback if a single symbol fails
-    const drift = ((idx % 2 === 0 ? 1 : -1) * (0.6 + (idx % 5) * 0.42));
+    const drift = (idx % 2 === 0 ? 1 : -1) * (0.6 + (idx % 5) * 0.42);
     const ltp = Number((meta.fallbackPrice * (1 + drift / 100)).toFixed(2));
     const candles = buildFallbackCandles(meta.fallbackPrice, ltp, idx);
     const dayHigh = Math.max(ltp, ...candles.map((c) => c.high));
@@ -275,7 +316,10 @@ export async function getLiveMarketUniverse(forceRefresh = false) {
     };
   });
 
-  const enriched = rawList.map(computeOrderBlockMetrics);
+  // Merge live Angel One SmartAPI quotes on top when available (falls back cleanly on any error)
+  const { list: mergedList, angelCount } = await applyAngelOneLiveQuotes(baseList);
+
+  const enriched = mergedList.map(computeOrderBlockMetrics);
 
   // Rank non-choppy stocks by strengthScore and track rank delta vs previous minute
   const ranked = [...enriched].sort((a, b) => b.strengthScore - a.strengthScore);
@@ -289,11 +333,20 @@ export async function getLiveMarketUniverse(forceRefresh = false) {
     nextRanks.set(stock.symbol, currentRank);
   });
 
+  let sourceLabel = "Fallback";
+  if (angelCount > 0 && liveSuccessCount > 0) {
+    sourceLabel = `Angel One SmartAPI (${angelCount}/${NSE_FNO_SYMBOLS.length}) + Yahoo Charts`;
+  } else if (angelCount > 0) {
+    sourceLabel = `Angel One SmartAPI (${angelCount}/${NSE_FNO_SYMBOLS.length})`;
+  } else if (liveSuccessCount > 0) {
+    sourceLabel = `Yahoo NSE Live (${liveSuccessCount}/${NSE_FNO_SYMBOLS.length})`;
+  }
+
   cache = {
     fetchedAt: now,
     stocks: ranked,
     previousRanks: nextRanks,
-    source: liveSuccessCount > 0 ? `Yahoo NSE Live (${liveSuccessCount}/${NSE_FNO_SYMBOLS.length})` : "Fallback"
+    source: sourceLabel
   };
 
   return {
