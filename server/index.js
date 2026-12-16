@@ -89,42 +89,40 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// 1B. Email OTP Authentication (via Resend HTTPS API)
+// 1B. Email OTP Authentication (Brevo HTTPS API)
 const otpStore = new Map();
 
-function getMailApiConfig() {
-  const apiKey = (process.env.RESEND_API_KEY || "").trim();
-  if (!apiKey || apiKey === "your_resend_api_key") {
+function getBrevoConfig() {
+  const apiKey = (process.env.BREVO_API_KEY || "").trim();
+  const senderEmail = (process.env.MAIL_FROM_EMAIL || "").trim();
+  const senderName = (process.env.MAIL_FROM_NAME || "OrderPulse Terminal").trim();
+
+  if (!apiKey || !senderEmail) {
     return null;
   }
 
-  const rawFrom = (process.env.MAIL_FROM || "").trim();
-  const from =
-    rawFrom && !rawFrom.includes("your_gmail@gmail.com")
-      ? rawFrom
-      : "OrderPulse Terminal <onboarding@resend.dev>";
-
-  return { apiKey, from };
+  return { apiKey, senderEmail, senderName };
 }
 
-async function deliverOtpEmail({ apiKey, from }, toEmail, otp) {
+async function sendBrevoOtpEmail({ apiKey, senderEmail, senderName }, toEmail, otp) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
 
   try {
-    const response = await fetch("https://api.resend.com/emails", {
+    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
+        "api-key": apiKey,
+        "Content-Type": "application/json",
+        Accept: "application/json"
       },
       signal: controller.signal,
       body: JSON.stringify({
-        from,
-        to: [toEmail],
+        sender: { name: senderName, email: senderEmail },
+        to: [{ email: toEmail }],
         subject: `${otp} is your OrderPulse sign-in verification code`,
-        text: `Your 6-digit OrderPulse login OTP is ${otp}. Valid for 5 minutes.`,
-        html: `<div style="font-family:Inter,Arial,sans-serif;max-width:460px;margin:auto;padding:24px;background:#090b10;color:#f3f4f6;border-radius:12px;border:1px solid #1e2433;">
+        textContent: `Your 6-digit OrderPulse login OTP is ${otp}. Valid for 5 minutes.`,
+        htmlContent: `<div style="font-family:Inter,Arial,sans-serif;max-width:460px;margin:auto;padding:24px;background:#090b10;color:#f3f4f6;border-radius:12px;border:1px solid #1e2433;">
           <div style="font-size:11px;font-weight:700;color:#7c69ef;letter-spacing:1.2px;text-transform:uppercase;">OrderPulse Terminal</div>
           <h2 style="margin:8px 0 10px;font-size:20px;">Verify your sign-in</h2>
           <p style="margin:0 0 16px;color:#9ca3af;font-size:14px;">Enter this 6-digit code to access your F&amp;O Liquidity &amp; Order Block desk:</p>
@@ -136,7 +134,7 @@ async function deliverOtpEmail({ apiKey, from }, toEmail, otp) {
 
     if (!response.ok) {
       const details = await response.text();
-      throw new Error(`Resend API error (${response.status}): ${details}`);
+      throw new Error(`Brevo API error (${response.status}): ${details}`);
     }
   } finally {
     clearTimeout(timer);
@@ -166,11 +164,10 @@ app.post("/api/auth/send-otp", async (req, res) => {
       });
     }
 
-    const mailConfig = getMailApiConfig();
-    if (!mailConfig) {
+    const brevoConfig = getBrevoConfig();
+    if (!brevoConfig) {
       return res.status(503).json({
-        error:
-          "Email OTP service not configured. Set RESEND_API_KEY in Render/server .env, then restart the server."
+        error: "Email OTP service not configured. Set BREVO_API_KEY and MAIL_FROM_EMAIL."
       });
     }
 
@@ -178,7 +175,7 @@ app.post("/api/auth/send-otp", async (req, res) => {
     const expiresAt = Date.now() + 5 * 60 * 1000;
     otpStore.set(rawEmail, { otp, expiresAt, attempts: 0 });
 
-    await deliverOtpEmail(mailConfig, rawEmail, otp);
+    await sendBrevoOtpEmail(brevoConfig, rawEmail, otp);
 
     return res.json({
       ok: true,
@@ -188,7 +185,7 @@ app.post("/api/auth/send-otp", async (req, res) => {
     otpStore.delete(rawEmail);
     console.error("Send OTP error:", err);
     return res.status(500).json({
-      error: "Failed to deliver OTP email. Verify RESEND_API_KEY and MAIL_FROM settings."
+      error: "Failed to deliver OTP email. Verify BREVO_API_KEY and sender verification."
     });
   }
 });
