@@ -20,3 +20,9 @@ Institutional-style NSE F&O Order Block scanner, liquidity zone viewer, per-user
    npm install
    cp .env.example .env
    npm run dev
+
+
+
+
+
+  

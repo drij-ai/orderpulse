@@ -120,6 +120,10 @@ export async function initDatabaseStore() {
   }
 }
 
+export function getStorageMode() {
+  return dbReady ? "postgresql" : "local-json";
+}
+
 export function loadStore() {
   if (memoryCache) {
     return memoryCache;

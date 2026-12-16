@@ -8,19 +8,22 @@ export const API_BASE = normalizedRoot.endsWith("/api")
   : `${normalizedRoot}/api`;
 
 async function requestJson(path, options = {}) {
+  const { headers: customHeaders, ...restOptions } = options;
   const res = await fetch(`${API_BASE}${path}`, {
+    ...restOptions,
     headers: {
       "Content-Type": "application/json",
-      ...(options.headers || {})
-    },
-    ...options
+      ...(customHeaders || {})
+    }
   });
 
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
       const errData = await res.json();
-      if (errData?.message) message = errData.message;
+      if (errData?.error || errData?.message) {
+        message = errData.error || errData.message;
+      }
     } catch {
       // ignore non-JSON error body
     }
@@ -118,6 +121,17 @@ export function fetchFeedbackList() {
 
 export function createFeedbackItem(payload) {
   return requestJson("/feedback", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function fetchStockDetail(symbol) {
+  return requestJson(`/stocks/${encodeURIComponent(symbol)}/detail`);
+}
+
+export function runStrategyBacktest(payload) {
+  return requestJson("/backtest/run", {
     method: "POST",
     body: JSON.stringify(payload)
   });

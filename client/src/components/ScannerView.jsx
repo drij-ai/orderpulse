@@ -14,8 +14,7 @@ import {
 } from "lucide-react";
 import { formatCurrency } from "../utils/helpers";
 import CandlestickChart from "./CandlestickChart";
-
-const API_BASE = "http://localhost:5000/api";
+import { API_BASE } from "../services/api";
 
 function MiniSparkline({ candles = [], isBull }) {
   const points = candles.length

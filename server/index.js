@@ -13,6 +13,7 @@ import {
 } from "./services/journalEngine.js";
 import {
   initDatabaseStore,
+  getStorageMode,
   loadStore,
   saveStore,
   runBacktest,
@@ -24,6 +25,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, ".env") });
 
 const app = express();
+app.set("trust proxy", 1);
 const PORT = Number(process.env.PORT) || 5000;
 
 const ALLOWED_ORIGINS = String(process.env.CORS_ORIGINS || "")
@@ -85,7 +87,7 @@ app.get("/api/health", (req, res) => {
     status: "ok",
     service: "OrderPulse Backend",
     version: "2.1-live",
-    storage: process.env.DATABASE_URL ? "postgresql" : "local-json"
+    storage: getStorageMode()
   });
 });
 

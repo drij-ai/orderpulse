@@ -50,6 +50,7 @@ async function fetchYahooChart(item) {
   )}?interval=15m&range=2d`;
 
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(8000),
     headers: {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OrderPulse/2.0"
     }

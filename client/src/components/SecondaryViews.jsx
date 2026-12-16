@@ -35,6 +35,7 @@ import {
   Eye
 } from "lucide-react";
 import { formatCurrency } from "../utils/helpers";
+import { runStrategyBacktest } from "../services/api";
 
 const AVATAR_OPTIONS = [
   { id: "bull", label: "Bull", bg: "#10b981", icon: TrendingUp },
@@ -142,18 +143,12 @@ export function BacktestView({ compactNumbers }) {
     async function executeBacktest() {
       setRunning(true);
       try {
-        const res = await fetch("http://localhost:5000/api/backtest/run", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            strategy,
-            capital: Number(capital) || 100000,
-            riskPct: Number(riskPct) || 1.5,
-            rrTarget: Number(rrTarget) || 2.2
-          })
+        const data = await runStrategyBacktest({
+          strategy,
+          capital: Number(capital) || 100000,
+          riskPct: Number(riskPct) || 1.5,
+          rrTarget: Number(rrTarget) || 2.2
         });
-        if (!res.ok) throw new Error("Backtest request failed");
-        const data = await res.json();
         if (active && data && typeof data === "object") {
           setBtResult(data);
         }

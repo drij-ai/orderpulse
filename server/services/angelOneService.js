@@ -83,6 +83,7 @@ export async function getAngelSession() {
   const totp = generateTotp(totpSecret);
   const res = await fetch(`${BASE_URL}/rest/auth/angelbroking/user/v1/loginByPassword`, {
     method: "POST",
+    signal: AbortSignal.timeout(8000),
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -115,6 +116,7 @@ export async function fetchAngelMarketQuote(exchangeTokens, mode = "FULL") {
 
   const res = await fetch(`${BASE_URL}/rest/secure/angelbroking/market/v1/quote/`, {
     method: "POST",
+    signal: AbortSignal.timeout(8000),
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -180,9 +182,14 @@ export async function fetchNormalizedAngelQuotes(symbols = []) {
         ? Number((((oi - prevOi) / prevOi) * 100).toFixed(2))
         : 0;
 
+    const dayHigh = Number(item?.high);
+    const dayLow = Number(item?.low);
+
     quoteBySymbol.set(symbol, {
       ltp: Number.isFinite(ltp) && ltp > 0 ? ltp : undefined,
       changePct: Number.isFinite(changePct) ? changePct : 0,
+      dayHigh: Number.isFinite(dayHigh) && dayHigh > 0 ? dayHigh : undefined,
+      dayLow: Number.isFinite(dayLow) && dayLow > 0 ? dayLow : undefined,
       oiChangePct: Number.isFinite(oiChangePct) ? oiChangePct : 0,
       volume: Number.isFinite(Number(item?.tradeVolume)) ? Number(item.tradeVolume) : undefined
     });
