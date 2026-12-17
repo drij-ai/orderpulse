@@ -47,8 +47,9 @@ export function verifyOtpCode(email, otp) {
   });
 }
 
-export function fetchMarketOverview(userEmail = "guest") {
+export function fetchMarketOverview(userEmail = "guest", force = false) {
   const params = new URLSearchParams({ userEmail });
+  if (force) params.set("force", "1");
   return requestJson(`/market/overview?${params.toString()}`);
 }
 
@@ -56,8 +57,9 @@ export function fetchLiveTick() {
   return requestJson("/market/live-tick");
 }
 
-export function fetchOrderBlockScanner({ side = "all", search = "" } = {}) {
+export function fetchOrderBlockScanner({ side = "all", search = "", force = false } = {}) {
   const params = new URLSearchParams({ side, search });
+  if (force) params.set("force", "1");
   return requestJson(`/scanner/order-blocks?${params.toString()}`);
 }
 

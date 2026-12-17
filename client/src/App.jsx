@@ -192,23 +192,27 @@ export default function App() {
 
   const activeUserEmail = (authSession?.email || "guest").trim().toLowerCase();
 
-  const fetchOverview = useCallback(async () => {
-    try {
-      const data = await fetchMarketOverview(activeUserEmail);
-      setOverviewData(data);
-      setErrorMsg("");
-    } catch {
-      setErrorMsg(BACKEND_UNREACHABLE_MSG);
-    }
-  }, [activeUserEmail]);
+  const fetchOverview = useCallback(
+    async (force = false) => {
+      try {
+        const data = await fetchMarketOverview(activeUserEmail, force);
+        setOverviewData(data);
+        setErrorMsg("");
+      } catch {
+        setErrorMsg(BACKEND_UNREACHABLE_MSG);
+      }
+    },
+    [activeUserEmail]
+  );
 
   const fetchScanner = useCallback(
-    async (withAlert = false) => {
+    async (withAlert = false, force = false) => {
       setLoadingScanner(true);
       try {
         const data = await fetchOrderBlockScanner({
           side: scannerSide,
-          search: scannerSearch
+          search: scannerSearch,
+          force
         });
         setScannerData(data);
         setErrorMsg("");
@@ -318,7 +322,7 @@ export default function App() {
       } catch {
         // retain current terminal snapshot on transient network hiccup
       }
-    }, 8000);
+    }, 6000);
 
     return () => clearInterval(timer);
   }, [liveFeedEnabled, activeTab, fetchOverview, fetchScanner]);
@@ -412,7 +416,12 @@ export default function App() {
   }
 
   async function handleRefreshAll() {
-    await Promise.all([fetchScanner(true), fetchOverview(), fetchJournal(), fetchCommunity()]);
+    await Promise.all([
+      fetchScanner(true, true),
+      fetchOverview(true),
+      fetchJournal(),
+      fetchCommunity()
+    ]);
   }
 
   const currentHeader = TAB_TITLES[activeTab] || TAB_TITLES.home;

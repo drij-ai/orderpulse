@@ -1,4 +1,4 @@
-import { fetchNormalizedAngelQuotes } from "./angelOneService.js";
+import { fetchNormalizedAngelQuotes, hasAngelCredentials } from "./angelOneService.js";
 
 const NSE_FNO_SYMBOLS = [
   { symbol: "SBIN", yahoo: "SBIN.NS", angelToken: "3045", sector: "PSU Bank", lotSize: 750, fallbackPrice: 842.35 },
@@ -21,12 +21,19 @@ const NSE_FNO_SYMBOLS = [
 
 let cache = {
   fetchedAt: 0,
+  chartFetchedAt: 0,
+  baseList: null,
+  liveSuccessCount: 0,
   stocks: null,
   previousRanks: new Map(),
   source: "boot"
 };
 
-const CACHE_TTL_MS = 45 * 1000; // 45s cache to respect rate limits while staying live
+let inFlightPromise = null;
+
+const QUOTE_CACHE_TTL_MS = 10 * 1000; // 10s fast quote refresh (1 batch SmartAPI call)
+const CHART_CACHE_TTL_MS = 45 * 1000; // 45s 15m chart refresh to protect Yahoo rate limits
+const FALLBACK_YAHOO_TTL_MS = 15 * 1000; // 15s refresh when running without Angel One
 
 export function getIndianMarketSessionStatus() {
   const now = new Date();
@@ -270,22 +277,7 @@ async function applyAngelOneLiveQuotes(rawList) {
   }
 }
 
-export async function getLiveMarketUniverse(forceRefresh = false) {
-  const now = Date.now();
-  if (!forceRefresh && cache.stocks && now - cache.fetchedAt < CACHE_TTL_MS) {
-    return {
-      stocks: cache.stocks,
-      source: cache.source,
-      updatedAt: new Date(cache.fetchedAt).toLocaleTimeString("en-IN", {
-        timeZone: "Asia/Kolkata",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit"
-      }),
-      session: getIndianMarketSessionStatus()
-    };
-  }
-
+async function fetchYahooBaseList() {
   const settled = await Promise.allSettled(NSE_FNO_SYMBOLS.map((item) => fetchYahooChart(item)));
   let liveSuccessCount = 0;
 
@@ -317,48 +309,94 @@ export async function getLiveMarketUniverse(forceRefresh = false) {
     };
   });
 
-  // Merge live Angel One SmartAPI quotes on top when available (falls back cleanly on any error)
-  const { list: mergedList, angelCount } = await applyAngelOneLiveQuotes(baseList);
+  return { baseList, liveSuccessCount };
+}
 
-  const enriched = mergedList.map(computeOrderBlockMetrics);
-
-  // Rank non-choppy stocks by strengthScore and track rank delta vs previous minute
-  const ranked = [...enriched].sort((a, b) => b.strengthScore - a.strengthScore);
-  const nextRanks = new Map();
-
-  ranked.forEach((stock, idx) => {
-    const currentRank = idx + 1;
-    const prevRank = cache.previousRanks.get(stock.symbol);
-    stock.rank = currentRank;
-    stock.rankDelta = prevRank ? prevRank - currentRank : 0;
-    nextRanks.set(stock.symbol, currentRank);
+function formatUpdatedAt(timestamp) {
+  return new Date(timestamp).toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
   });
+}
 
-  let sourceLabel = "Fallback";
-  if (angelCount > 0 && liveSuccessCount > 0) {
-    sourceLabel = `Angel One SmartAPI (${angelCount}/${NSE_FNO_SYMBOLS.length}) + Yahoo Charts`;
-  } else if (angelCount > 0) {
-    sourceLabel = `Angel One SmartAPI (${angelCount}/${NSE_FNO_SYMBOLS.length})`;
-  } else if (liveSuccessCount > 0) {
-    sourceLabel = `Yahoo NSE Live (${liveSuccessCount}/${NSE_FNO_SYMBOLS.length})`;
+export async function getLiveMarketUniverse(forceRefresh = false) {
+  const now = Date.now();
+  const activeQuoteTtl = hasAngelCredentials() ? QUOTE_CACHE_TTL_MS : FALLBACK_YAHOO_TTL_MS;
+
+  if (!forceRefresh && cache.stocks && now - cache.fetchedAt < activeQuoteTtl) {
+    return {
+      stocks: cache.stocks,
+      source: cache.source,
+      updatedAt: formatUpdatedAt(cache.fetchedAt),
+      session: getIndianMarketSessionStatus()
+    };
   }
 
-  cache = {
-    fetchedAt: now,
-    stocks: ranked,
-    previousRanks: nextRanks,
-    source: sourceLabel
-  };
+  if (inFlightPromise) {
+    return inFlightPromise;
+  }
 
-  return {
-    stocks: ranked,
-    source: cache.source,
-    updatedAt: new Date(now).toLocaleTimeString("en-IN", {
-      timeZone: "Asia/Kolkata",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit"
-    }),
-    session: getIndianMarketSessionStatus()
-  };
+  inFlightPromise = (async () => {
+    const refreshTime = Date.now();
+    const chartsFresh =
+      !forceRefresh &&
+      cache.baseList &&
+      hasAngelCredentials() &&
+      refreshTime - cache.chartFetchedAt < CHART_CACHE_TTL_MS;
+
+    const { baseList, liveSuccessCount } = chartsFresh
+      ? { baseList: cache.baseList, liveSuccessCount: cache.liveSuccessCount }
+      : await fetchYahooBaseList();
+
+    // Merge live Angel One SmartAPI quotes on top when available (falls back cleanly on any error)
+    const { list: mergedList, angelCount } = await applyAngelOneLiveQuotes(baseList);
+
+    const enriched = mergedList.map(computeOrderBlockMetrics);
+
+    // Rank non-choppy stocks by strengthScore and track rank delta vs previous cycle
+    const ranked = [...enriched].sort((a, b) => b.strengthScore - a.strengthScore);
+    const nextRanks = new Map();
+
+    ranked.forEach((stock, idx) => {
+      const currentRank = idx + 1;
+      const prevRank = cache.previousRanks.get(stock.symbol);
+      stock.rank = currentRank;
+      stock.rankDelta = prevRank ? prevRank - currentRank : 0;
+      nextRanks.set(stock.symbol, currentRank);
+    });
+
+    let sourceLabel = "Fallback";
+    if (angelCount > 0 && liveSuccessCount > 0) {
+      sourceLabel = `Angel One SmartAPI (${angelCount}/${NSE_FNO_SYMBOLS.length}) + Yahoo Charts`;
+    } else if (angelCount > 0) {
+      sourceLabel = `Angel One SmartAPI (${angelCount}/${NSE_FNO_SYMBOLS.length})`;
+    } else if (liveSuccessCount > 0) {
+      sourceLabel = `Yahoo NSE Live (${liveSuccessCount}/${NSE_FNO_SYMBOLS.length})`;
+    }
+
+    cache = {
+      fetchedAt: refreshTime,
+      chartFetchedAt: chartsFresh ? cache.chartFetchedAt : refreshTime,
+      baseList,
+      liveSuccessCount,
+      stocks: ranked,
+      previousRanks: nextRanks,
+      source: sourceLabel
+    };
+
+    return {
+      stocks: ranked,
+      source: cache.source,
+      updatedAt: formatUpdatedAt(refreshTime),
+      session: getIndianMarketSessionStatus()
+    };
+  })();
+
+  try {
+    return await inFlightPromise;
+  } finally {
+    inFlightPromise = null;
+  }
 }
