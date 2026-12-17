@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { RefreshCw } from "lucide-react";
 import Navbar from "./components/Navbar";
 import LandingHero from "./components/LandingHero";
@@ -168,6 +168,8 @@ export default function App() {
   const [alerts, setAlerts] = useState(INITIAL_ALERTS);
   const [flashingSymbols, setFlashingSymbols] = useState([]);
   const [errorMsg, setErrorMsg] = useState("");
+  const prevTopSymbolRef = useRef(null);
+  const alertedBreakoutsRef = useRef(new Set());
 
   useEffect(() => {
     const activeTheme = settings.theme || settings.themeMode || "dark";
@@ -304,6 +306,87 @@ export default function App() {
     fetchFeedback();
   }, [fetchFeedback]);
 
+  const evaluateLiveAlerts = useCallback(
+    (ticks = []) => {
+      if (!Array.isArray(ticks) || ticks.length === 0) return;
+
+      const sortedTicks = [...ticks].sort(
+        (a, b) => (Number(a.rank) || 999) - (Number(b.rank) || 999)
+      );
+      const topTick = sortedTicks[0];
+      if (!topTick?.symbol) return;
+
+      // Seed initial leader without firing a false alert on first load
+      if (!prevTopSymbolRef.current) {
+        prevTopSymbolRef.current = topTick.symbol;
+        for (const t of sortedTicks.slice(0, 3)) {
+          if (Math.abs(Number(t.changePct) || 0) >= 1.5) {
+            const side = Number(t.changePct) >= 0 ? "bull" : "bear";
+            alertedBreakoutsRef.current.add(`${t.symbol}:${side}`);
+          }
+        }
+        return;
+      }
+
+      const stockLookup = new Map();
+      for (const s of scannerData?.results || []) stockLookup.set(s.symbol, s);
+      for (const s of overviewData?.bullishBoard || []) stockLookup.set(s.symbol, s);
+      for (const s of overviewData?.bearishBoard || []) stockLookup.set(s.symbol, s);
+
+      const newAlerts = [];
+      const flashList = [];
+      const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+      if (topTick.symbol !== prevTopSymbolRef.current) {
+        const meta = stockLookup.get(topTick.symbol);
+        const side = (Number(topTick.changePct) || 0) >= 0 ? "bull" : "bear";
+        const chg = Number(topTick.changePct) || 0;
+        flashList.push(topTick.symbol);
+        newAlerts.push({
+          id: Date.now(),
+          symbol: topTick.symbol,
+          side,
+          message: `#1 Rank Jump (${chg >= 0 ? "+" : ""}${chg}%) • ${
+            meta?.orderBlock?.type || (side === "bull" ? "BULLISH_OB" : "BEARISH_OB")
+          }`,
+          zone: meta?.orderBlock?.label || `LTP ${topTick.ltp}`,
+          time: nowTime
+        });
+        prevTopSymbolRef.current = topTick.symbol;
+      }
+
+      for (const t of sortedTicks.slice(0, 3)) {
+        const chg = Number(t.changePct) || 0;
+        if (Math.abs(chg) < 1.5) continue;
+        const side = chg >= 0 ? "bull" : "bear";
+        const sig = `${t.symbol}:${side}`;
+        if (alertedBreakoutsRef.current.has(sig)) continue;
+
+        alertedBreakoutsRef.current.add(sig);
+        if (!flashList.includes(t.symbol)) {
+          const meta = stockLookup.get(t.symbol);
+          flashList.push(t.symbol);
+          newAlerts.push({
+            id: Date.now() + newAlerts.length + 1,
+            symbol: t.symbol,
+            side,
+            message: `Strong Breakout (${chg >= 0 ? "+" : ""}${chg}%) • ${
+              meta?.buildUp || (side === "bull" ? "LONG BUILD-UP" : "SHORT BUILD-UP")
+            }`,
+            zone: meta?.orderBlock?.label || `LTP ${t.ltp}`,
+            time: nowTime
+          });
+        }
+      }
+
+      if (newAlerts.length > 0) {
+        triggerFlashAndSound(flashList);
+        setAlerts((prev) => [...newAlerts, ...prev].slice(0, 30));
+      }
+    },
+    [scannerData, overviewData, triggerFlashAndSound]
+  );
+
   useEffect(() => {
     if (!liveFeedEnabled) return;
 
@@ -313,6 +396,7 @@ export default function App() {
         setLastSyncedAt(
           tickJson.updatedAt || new Date().toLocaleTimeString("en-IN", { hour12: false })
         );
+        evaluateLiveAlerts(tickJson.ticks);
 
         if (activeTab === "home") {
           fetchOverview();
@@ -325,7 +409,7 @@ export default function App() {
     }, 6000);
 
     return () => clearInterval(timer);
-  }, [liveFeedEnabled, activeTab, fetchOverview, fetchScanner]);
+  }, [liveFeedEnabled, activeTab, fetchOverview, fetchScanner, evaluateLiveAlerts]);
 
   function handleAuthenticated(sessionData) {
     setAuthSession(sessionData);
@@ -427,6 +511,8 @@ export default function App() {
   const currentHeader = TAB_TITLES[activeTab] || TAB_TITLES.home;
   const activeTheme = settings.theme || settings.themeMode || "dark";
   const isSignedIn = Boolean(authSession);
+  const activeFeedSource = overviewData?.feedSource || scannerData?.feedSource || "";
+  const isRealLiveFeed = Boolean(activeFeedSource && activeFeedSource !== "Fallback");
 
   const handleToggleTheme = () =>
     setSettings((prev) => {
@@ -488,6 +574,23 @@ export default function App() {
                 </div>
 
                 <div className="op-subhead-actions">
+                  {activeFeedSource && (
+                    <span
+                      className="op-market-badge"
+                      title="Active live market data feed"
+                      style={
+                        isRealLiveFeed
+                          ? {
+                              backgroundColor: "var(--bull-bg)",
+                              borderColor: "var(--bull-border)",
+                              color: "var(--bull)"
+                            }
+                          : undefined
+                      }
+                    >
+                      {activeFeedSource}
+                    </span>
+                  )}
                   <span className="op-market-badge">
                     {overviewData?.marketStatus || scannerData?.marketStatus || "Market open"}
                   </span>
