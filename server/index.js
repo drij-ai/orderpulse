@@ -83,11 +83,18 @@ function safeEqualStrings(a, b) {
 
 // 1. Health Check
 app.get("/api/health", (req, res) => {
-  res.json({
+  const storage = getStorageMode();
+  res.status(200).json({
     status: "ok",
     service: "OrderPulse Backend",
     version: "2.1-live",
-    storage: getStorageMode()
+    storage,
+    uptimeSec: Math.floor(process.uptime()),
+    counts: {
+      trades: Array.isArray(store?.trades) ? store.trades.length : 0,
+      communityPosts: Array.isArray(store?.communityPosts) ? store.communityPosts.length : 0
+    },
+    timestamp: new Date().toISOString()
   });
 });
 
