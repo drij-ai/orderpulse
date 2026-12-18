@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: orderpulse-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: orderpulse_user
+      POSTGRES_PASSWORD: orderpulse_password
+      POSTGRES_DB: orderpulse_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderpulse_user -d orderpulse_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: orderpulse-api
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    environment:
+      PORT: 5000
+      # Jo tamaro server DATABASE_URL ke PGHOST vaapre to compose network ma DB host 'db' chhe:
+      DATABASE_URL: postgresql://orderpulse_user:orderpulse_password@db:5432/orderpulse_db
+    ports:
+      - "5000:5000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: orderpulse-web
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
